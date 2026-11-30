@@ -86,7 +86,7 @@ The script:
 4. Writes a `config.env` with a random webhook secret.
 5. Builds the image (this downloads Quarto and takes a few minutes) and installs the quadlet.
 
-**Behind a proxy:** set `HTTPS_PROXY` if needed.
+**Behind a proxy:** set `HTTPS_PROXY` if needed..
 
 ### 3. GitHub App
 The service authenticates as a GitHub App, so comments show up as a bot account. The App

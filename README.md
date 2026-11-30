@@ -1,4 +1,4 @@
-# Quarto PR previews on your own server
+# Quarto PR previews
 
 A self-hosted replacement for Netlify deploy previews for the RDM Handbook. Every pull request on the
 Quarto site repository is rendered on an Ubuntu/nginx server and published at

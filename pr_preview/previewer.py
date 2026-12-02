@@ -137,6 +137,8 @@ class Previewer:
             "PATH": "/usr/local/bin:/usr/bin:/bin",
             "HOME": os.environ.get("HOME", str(self.cfg.work_root / "home")),
             "LANG": "C.UTF-8",
+            # Quarto colours its output even when it isn't a terminal; the logs are plain text
+            "NO_COLOR": "1",
             "REPO_URL": self.cfg.repo_url,
             "PREVIEW_BASE_URL": self.cfg.base_url,
             "PREVIEW_ROOT": str(self.cfg.preview_root),

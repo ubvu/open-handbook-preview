@@ -29,6 +29,7 @@ class Config:
         self.build_script = env("BUILD_SCRIPT", "/usr/local/bin/pr-preview")
         self.pre_render = env("PRE_RENDER", "")
         self.output_dir = env("OUTPUT_DIR", "_site")
+        self.quarto_track = env("QUARTO_TRACK", "1").strip()
         self.max_parallel = int(env("MAX_PARALLEL", "1"))
         self.build_timeout = int(env("BUILD_TIMEOUT", "1800"))
         self.reconcile_interval = int(env("RECONCILE_INTERVAL", "3600"))

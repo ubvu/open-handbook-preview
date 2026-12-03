@@ -145,6 +145,7 @@ class Previewer:
             "WORK_ROOT": str(self.cfg.work_root),
             "PRE_RENDER": self.cfg.pre_render,
             "OUTPUT_DIR": self.cfg.output_dir,
+            "QUARTO_TRACK": self.cfg.quarto_track,
         }
 
     def _exec(self, job, args, out):

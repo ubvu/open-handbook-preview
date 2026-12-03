@@ -16,7 +16,7 @@ nginx (host)  /_hooks/github ──► 127.0.0.1:9000 ──► rootless Podman 
                                                      ▼
                                                   pr-preview deploy <pr> <sha>
                                                      git fetch pull/<pr>/head → fix-timestamps
-                                                     → quarto render → rsync _site
+                                                     → newest Quarto 1.x → quarto render → rsync _site
                                                      → /var/www/previews/<pr>/ (swap into place)
                                                      output → /var/www/previews/_logs/<pr>/…log
                                                      │
@@ -35,7 +35,7 @@ the rendered previews and logs straight from disk.
 
 | Path | Purpose |
 |---|---|
-| `Containerfile` | Image: Python 3.12, Quarto (`QUARTO_VERSION`), git, rsync, the app. Target `test` runs the tests. |
+| `Containerfile` | Image: Python 3.12, a fallback Quarto (`QUARTO_VERSION`), git, rsync, the app. Target `test` runs the tests. |
 | `deploy/pr-preview.container` | Podman quadlet: the systemd user service that runs the container, with its hardening, mounts and port |
 | `previewctl` | Build, test, start/stop and logs, run as the `preview` user |
 | `setup.sh` | Host setup: Podman, the `preview` user, nginx site, directories, `config.env`, image, quadlet |
@@ -57,6 +57,7 @@ container user (uid 10001) to `preview`.
   - `work/<pr>`: one git worktree per PR.
   - `state/<pr>.built`: the last commit built for each PR.
   - `home/`: Quarto's cache.
+  - `quarto/<version>/`: the Quarto releases that builds downloaded (the 3 newest are kept).
 - `~preview/.config/containers/systemd/pr-preview.container`: the installed quadlet.
 - The image is in `preview`'s own Podman storage. Rootless images are per user, so
   `sudo podman images` won't show it. Use `previewctl`.
@@ -132,6 +133,13 @@ In the App's **Advanced** tab, *Recent Deliveries* should show a 200 response fo
 - **Who gets a preview:** PRs from branches in the repository itself, or opened by an
   `OWNER`, `MEMBER` or `COLLABORATOR` (`ALLOWED_ASSOCIATIONS`). For other fork PRs the
   service posts a "preview skipped" comment.
+- **Quarto version:** the site's GitHub Action installs the newest Quarto 1.x on every run, so
+  the previews do the same. Each build looks up the newest release of `QUARTO_TRACK` (default `1`;
+  the lookup is cached for 10 minutes) and downloads it the first time. The build log shows which
+  Quarto was used. A Quarto release that breaks the site therefore fails the preview before the
+  PR is merged. If GitHub can't be reached, the build logs a warning and uses the newest
+  downloaded version, or else the one in the image. Set `QUARTO_TRACK=` (empty) to always use
+  the image's `QUARTO_VERSION`.
 - **`site-url`:** each build renders with a generated Quarto profile (`QUARTO_PROFILE=pr-preview`)
   that sets `website.site-url` to the preview URL. Quarto already turns root-absolute links
   (`/topics.html`, `/public/...`) into relative ones, so the site works under `/<pr>/` without changes.
@@ -149,11 +157,11 @@ All commands are run from the repository directory as root. `previewctl` switche
 | Logs | `sudo ./previewctl logs -f`, or `sudo ./previewctl logs --since today` |
 | Restart | `sudo ./previewctl restart` |
 | Update the app | `sudo git pull && sudo ./setup.sh` (rebuilds the image, reinstalls the quadlet, restarts) |
-| Update Quarto | Set `QUARTO_VERSION` in `config.env`, then `sudo ./previewctl build && sudo ./previewctl restart` |
+| Update Quarto | Not needed: builds pick up new releases. To pin a version instead, set `QUARTO_TRACK=` and `QUARTO_VERSION` in `config.env`, then `sudo ./previewctl build && sudo ./previewctl restart` |
 | Run the tests | `sudo ./previewctl test` |
 | Rebuild one PR | Delete `/srv/pr-preview/state/<pr>.built` and restart, or *Redeliver* the webhook in GitHub |
 
-Without `QUARTO_VERSION` in `config.env`, the default in `Containerfile` is used. Restarting kills a
+Without `QUARTO_VERSION` in `config.env`, the default in `Containerfile` is used for the image. Restarting kills a
 running build, and the reconcile job at startup rebuilds it.
 
 ## Testing checklist

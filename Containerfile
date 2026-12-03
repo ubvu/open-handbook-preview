@@ -1,6 +1,8 @@
 FROM docker.io/library/python:3.12-slim-bookworm AS app
 
-# Quarto renders the site inside this container, so it ships git, rsync and Quarto too
+# Quarto renders the site inside this container, so it ships git, rsync and Quarto too.
+# Builds normally download the newest Quarto release themselves (QUARTO_TRACK in
+# config.env). This one is the fallback, and is used if QUARTO_TRACK is empty.
 ARG QUARTO_VERSION=1.11.9
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git rsync \

@@ -14,6 +14,10 @@ PREVIEW_ROOT=${PREVIEW_ROOT:-/var/www/previews}
 WORK_ROOT=${WORK_ROOT:-/srv/pr-preview}
 OUTPUT_DIR=${OUTPUT_DIR:-_site}
 PRE_RENDER=${PRE_RENDER-}
+# Major version to follow: each build uses its newest release. Empty: the Quarto in the image.
+QUARTO_TRACK=${QUARTO_TRACK-1}
+QUARTO_KEEP=3          # downloaded versions kept in $WORK_ROOT/quarto
+QUARTO_CHECK_SECS=600  # how long a lookup of the newest release is reused
 
 die() { echo "error: $*" >&2; exit 2; }
 step() { printf '\n==> %s\n' "$*"; }
@@ -30,6 +34,68 @@ mkdir -p "$WORK_ROOT/locks" "$WORK_ROOT/work"
 # One build per PR at a time; the shared mirror has its own lock (fd 8).
 exec 9>"$WORK_ROOT/locks/$pr.lock"
 flock 9
+
+warn() { echo "WARNING: $*" >&2; }
+
+# Newest release of major $QUARTO_TRACK on GitHub (no prereleases). The lookup is
+# unauthenticated (60 requests/hour per IP), so the answer is cached for a while.
+latest_quarto() {
+  local cache=$1/latest
+  if [ -n "$(find "$cache" -mmin "-$((QUARTO_CHECK_SECS / 60))" 2>/dev/null)" ]; then
+    cat "$cache"
+    return
+  fi
+  local releases version
+  releases=$(curl -fsSL --max-time 30 -H 'Accept: application/vnd.github+json' \
+    'https://api.github.com/repos/quarto-dev/quarto-cli/releases?per_page=100') || return 1
+  version=$(python3 -c '
+import json, re, sys
+major = sys.argv[1]
+found = [tuple(map(int, m.groups()))
+         for r in json.load(sys.stdin) if not (r["prerelease"] or r["draft"])
+         for m in [re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", r["tag_name"])] if m and m[1] == major]
+print(".".join(map(str, max(found))) if found else "")' "$QUARTO_TRACK" <<<"$releases") || return 1
+  [ -n "$version" ] || return 1
+  echo "$version" > "$cache"
+  echo "$version"
+}
+
+# Put the newest Quarto $QUARTO_TRACK.x first on PATH, downloading it if needed.
+# If GitHub can't be reached, the newest downloaded version (or the image's) is used.
+use_quarto() {
+  [ -n "$QUARTO_TRACK" ] || return 0
+  local root=$WORK_ROOT/quarto version arch
+  mkdir -p "$root"
+  case $(uname -m) in x86_64) arch=amd64 ;; aarch64) arch=arm64 ;; *) arch=$(uname -m) ;; esac
+  (
+    flock 7
+    version=$(latest_quarto "$root") || { warn "could not look up the newest Quarto $QUARTO_TRACK.x release"; exit 0; }
+    [ ! -x "$root/$version/bin/quarto" ] || exit 0
+    echo "    downloading Quarto $version"
+    rm -rf "$root/.download"
+    mkdir "$root/.download"
+    if curl -fsSL --max-time 600 \
+        "https://github.com/quarto-dev/quarto-cli/releases/download/v$version/quarto-$version-linux-$arch.tar.gz" |
+        tar -xz -C "$root/.download" --strip-components=1; then
+      mv "$root/.download" "$root/$version"
+      # Keep the newest few versions
+      find "$root" -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9.]+' -printf '%f\n' |
+        sort -t. -k1,1nr -k2,2nr -k3,3nr | tail -n "+$((QUARTO_KEEP + 1))" |
+        while read -r old; do rm -rf "${root:?}/$old"; done
+    else
+      rm -rf "$root/.download"
+      warn "could not download Quarto $version"
+    fi
+  ) 7>"$WORK_ROOT/locks/quarto.lock"
+  version=$(find "$root" -mindepth 1 -maxdepth 1 -type d -regex ".*/$QUARTO_TRACK\.[0-9]+\.[0-9]+" -printf '%f\n' |
+    sort -t. -k1,1nr -k2,2nr -k3,3nr | head -n 1)
+  if [ -n "$version" ]; then
+    [ "$version" = "$(cat "$root/latest" 2>/dev/null)" ] || warn "Quarto $version is not the newest release"
+    export PATH="$root/$version/bin:$PATH"
+  else
+    warn "no downloaded Quarto; using the one in the image"
+  fi
+}
 
 do_deploy() {
   local sha=$1
@@ -67,6 +133,10 @@ do_deploy() {
 website:
   site-url: "$url"
 EOF
+
+  step "Quarto"
+  use_quarto
+  echo "    $(command -v quarto) $(quarto --version)"
 
   step "quarto render"
   QUARTO_PROFILE=pr-preview quarto render
